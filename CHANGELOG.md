@@ -1,7 +1,16 @@
+v0.10.0
+New features
+- Expedition filters are now available!
+
 v0.9.9
 New features
 - Quick Shortcuts: replace repair and auction mount dropdowns with checklists showing only mounts known by the character; preserve existing fixed/random choices and randomly choose among checked mounts.
 - Add the Sporebearer Fungal Strider to both checklists, unchecked by default, with a reminder to assign the corresponding NPC.
+
+Fix
+- MM+ Keys: preserve the accepted dungeon when Group Finder events return partial data or remove the listing/application during the join. Resolve delayed listing/map data without repeating acceptance reminders or reopening dismissed teleport windows.
+- Focus Kick: reset run and ready-check state on leaving the group so a previous key cannot suppress announcements for the next group.
+- Add `/kaldommdebug flow` to print a bounded local trace of group acceptance, teleport state and reasons for skipping Focus Kick announcements.
 
 v0.9.8
 New features

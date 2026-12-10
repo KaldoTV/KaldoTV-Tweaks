@@ -144,6 +144,7 @@ Creates or updates a self-heal / potion macro based on available items, known sp
 - `/kaldostatus` prints the current module status in chat
 - `/kaldoinspect` opens the Group Ready summary
 - `/kaldommdebug` prints Mythic+ percentile diagnostics
+- `/kaldommdebug flow` prints recent group acceptance, teleport and Focus Kick diagnostics locally (run it after an issue, before `/reload`)
 
 ## Compatibility
 
