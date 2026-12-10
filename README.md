@@ -30,11 +30,19 @@ lua tools/test_equipment_info.lua
 lua tools/test_mm_keys.lua
 lua tools/test_castbar_style.lua
 lua tools/test_quick_shortcuts.lua
+lua tools/test_world_quests.lua
 ```
 
 These checks simulate the WoW APIs. In-game validation is still needed for combat restrictions and visual layout.
 
 ## Features
+
+### World Quests
+
+Enable the module in `/kaldo` to open a collapsible list next to the world map.
+The list follows the displayed zone and shows rewards and time remaining.
+Filter by activity, reward type or currency, item level upgrades, and
+missing collectible appearances. Click an expedition to highlight its location.
 
 ### Equipment Info
 
