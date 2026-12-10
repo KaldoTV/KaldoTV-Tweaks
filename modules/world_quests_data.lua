@@ -192,7 +192,7 @@ local function getActivity(questID)
   return "Other"
 end
 
-function Data.Collect(mapID, requestedQuests, requestedItems)
+function Data.Collect(mapID, requestedQuests, requestedItems, visibleIDs)
   local state = {
     equipped = {}, currencies = {}, pendingItems = {},
     requestedItems = requestedItems,
@@ -200,7 +200,8 @@ function Data.Collect(mapID, requestedQuests, requestedItems)
   local quests, seen = {}, {}
   for _, poi in ipairs(C_TaskQuest.GetQuestsOnMap(mapID) or {}) do
     local id = poi.questID
-    if id and not seen[id] and C_QuestLog.IsWorldQuest(id) and not C_QuestLog.IsQuestFlaggedCompleted(id) then
+    if id and not seen[id] and (not visibleIDs or visibleIDs[id])
+      and C_QuestLog.IsWorldQuest(id) and not C_QuestLog.IsQuestFlaggedCompleted(id) then
       seen[id] = true
       local title = C_TaskQuest.GetQuestInfoByQuestID(id)
       local seconds = C_TaskQuest.GetQuestTimeLeftSeconds(id)

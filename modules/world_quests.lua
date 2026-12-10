@@ -4,10 +4,11 @@ local M = { displayName = L.WQ_TITLE }
 M.events = {
   "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_LOG_UPDATE", "QUEST_POI_UPDATE", "QUEST_DATA_LOAD_RESULT",
   "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_EQUIPMENT_CHANGED",
-  "PLAYER_SPECIALIZATION_CHANGED", "TRANSMOG_COLLECTION_UPDATED",
+  "PLAYER_SPECIALIZATION_CHANGED", "TRANSMOG_COLLECTION_UPDATED", "SUPER_TRACKING_CHANGED",
 }
 
-local defaults = { enabled = false, collapsed = false }
+local defaults = { enabled = false, collapsed = false, visible_only = true }
+local worldQuestPinTemplate = "WorldMap_WorldQuestPinTemplate"
 local panelWidth = 328
 local activityLabels = {}
 for _, activity in ipairs(Data.activities) do
@@ -49,7 +50,10 @@ function M:EnsureDB()
 end
 
 function M:GetOptions()
-  return { { type = "label", text = L.WQ_OPTION_HELP } }
+  return {
+    { type = "label", text = L.WQ_OPTION_HELP },
+    { type = "toggle", key = "visible_only", label = L.WQ_VISIBLE_ONLY },
+  }
 end
 
 function M:ShowActivityMenu(button)
@@ -126,7 +130,7 @@ local function pingQuest(button)
   local quest, map = button.quest, M.map
   if not quest or M.mapID ~= map:GetMapID() then return end
   M:ClearPing()
-  for pin in map:EnumeratePinsByTemplate("WorldMap_WorldQuestPinTemplate") do
+  for pin in map:EnumeratePinsByTemplate(worldQuestPinTemplate) do
     if pin.questID == quest.id then
       EventRegistry:TriggerEvent("MapCanvas.PingQuestID", quest.id)
       return
@@ -278,7 +282,8 @@ function M:Render(resetScroll)
   local total = self.quests and #self.quests or 0
   panel.summary:SetText(L.WQ_RESULTS:format(#rows, total))
   if #rows == 0 then
-    local message = waiting and L.WQ_LOADING_REWARD or (total == 0 and L.WQ_NO_QUESTS or L.WQ_NO_MATCH)
+    local emptyMessage = self:EnsureDB().visible_only and L.WQ_NO_VISIBLE_QUESTS or L.WQ_NO_QUESTS
+    local message = waiting and L.WQ_LOADING_REWARD or (total == 0 and emptyMessage or L.WQ_NO_MATCH)
     panel.empty:SetText(message)
     panel.empty:Show()
   else
@@ -316,7 +321,14 @@ function M:Refresh()
   local mapInfo = mapID and C_Map.GetMapInfo(mapID)
   self.panel.zone:SetText(mapInfo and mapInfo.name or "")
   if mapID then
-    self.quests, self.currencies, self.pendingItems = Data.Collect(mapID, self.requestedQuests, self.requestedItems)
+    local visibleIDs
+    if self:EnsureDB().visible_only then
+      visibleIDs = {}
+      for pin in self.map:EnumeratePinsByTemplate(worldQuestPinTemplate) do
+        if pin.questID and pin:IsVisible() then visibleIDs[pin.questID] = true end
+      end
+    end
+    self.quests, self.currencies, self.pendingItems = Data.Collect(mapID, self.requestedQuests, self.requestedItems, visibleIDs)
   else
     self.quests, self.currencies, self.pendingItems = {}, {}, {}
   end
@@ -447,7 +459,7 @@ function M:CreatePanel(map)
   end)
 end
 
-function M:OnOptionChanged()
+function M:OnOptionChanged(key)
   local map = WorldMapFrame
   if self:EnsureDB().enabled and map and not self.panel then
     self.map = map
@@ -461,8 +473,12 @@ function M:OnOptionChanged()
       self:ClearPing()
       self:QueueRefresh()
     end)
+    hooksecurefunc(map, "RefreshAllDataProviders", function()
+      if self.panel:IsVisible() and self:EnsureDB().visible_only then self:QueueRefresh() end
+    end)
   end
   self:UpdateVisibility()
+  if key == "visible_only" then self:QueueRefresh() end
 end
 
 function M:OnEvent(event, id)

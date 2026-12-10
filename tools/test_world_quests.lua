@@ -210,8 +210,13 @@ WorldMapFrame = CreateFrame("Frame", nil, UIParent)
 WorldMapFrame.right, WorldMapFrame.height, WorldMapFrame.mapID = 900, 600, 10
 function WorldMapFrame:GetMapID() return self.mapID end
 function WorldMapFrame:OnMapChanged() end
-local nativePins = { { questID = 2 } }
-function WorldMapFrame:EnumeratePinsByTemplate()
+function WorldMapFrame:RefreshAllDataProviders() end
+local function makePin(questID, visible)
+  return { questID = questID, visible = visible, IsVisible = function(self) return self.visible end }
+end
+local nativePins = { makePin(2, true), makePin(7, false) }
+function WorldMapFrame:EnumeratePinsByTemplate(template)
+  assert(template == "WorldMap_WorldQuestPinTemplate")
   local index = 0
   return function() index = index + 1; return nativePins[index] end
 end
@@ -255,6 +260,21 @@ module:EnsureDB().enabled = true
 module:OnOptionChanged()
 local panel = module.panel
 assert(panel:IsVisible() and panel.point == "TOPLEFT" and panel.zone:GetText() == "Zone 10")
+local option = module:GetOptions()[2]
+assert(option.type == "toggle" and option.key == "visible_only" and module:EnsureDB()[option.key])
+assert(panel.summary:GetText() == "1 / 1" and panel.rows[1].header.quest.id == 2)
+assert(not module.currencies[90], "Rewards from quests without a visible pin are excluded")
+nativePins[1].visible = false
+WorldMapFrame:RefreshAllDataProviders()
+runRefresh()
+assert(panel.summary:GetText() == "0 / 0" and panel.empty:GetText() == L.WQ_NO_VISIBLE_QUESTS)
+nativePins[1].visible = true
+WorldMapFrame:RefreshAllDataProviders()
+runRefresh()
+assert(panel.summary:GetText() == "1 / 1")
+module:EnsureDB()[option.key] = false
+module:OnOptionChanged(option.key)
+runRefresh()
 assert(panel.summary:GetText() == "3 / 3")
 click(panel.rows[1].header)
 assert(module.pingPin.x == 0.4 and module.pingPin.y == 0.5)
@@ -273,7 +293,10 @@ click(panel.activity)
 menuEntries[L.ALL]()
 assert(panel.summary:GetText() == "1 / 3")
 
+module:EnsureDB()[option.key] = true
+module:OnOptionChanged(option.key)
 WorldMapFrame.mapID = 20
+nativePins = { makePin(3, true) }
 WorldMapFrame:OnMapChanged()
 module:OnEvent("QUEST_LOG_UPDATE")
 module:OnEvent("GET_ITEM_INFO_RECEIVED", 999)
@@ -301,4 +324,4 @@ WorldMapFrame:Show()
 module:EnsureDB().enabled = false
 module:OnOptionChanged()
 assert(not panel:IsVisible() and not module.toggle:IsVisible())
-print("PASS: world quests, reward loading, activity and currency filters, iLvl, appearance, map lifecycle and pin selection")
+print("PASS: world quests, visible map pins, reward loading, activity and currency filters, iLvl, appearance, map lifecycle and pin selection")

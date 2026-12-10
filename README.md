@@ -41,6 +41,8 @@ These checks simulate the WoW APIs. In-game validation is still needed for comba
 
 Enable the module in `/kaldo` to open a collapsible list next to the world map.
 The list follows the displayed zone and shows rewards and time remaining.
+By default, it includes only quests with visible map pins. Turn off this
+filter in the World Quests settings to include every expedition in the zone.
 Filter by activity, reward type or currency, item level upgrades, and
 missing collectible appearances. Click an expedition to highlight its location.
 
