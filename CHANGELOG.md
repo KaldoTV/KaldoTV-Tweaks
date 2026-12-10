@@ -1,3 +1,7 @@
+v0.10.1
+Fixes
+- Expedition filters now display only the visible expeditions by default
+
 v0.10.0
 New features
 - Expedition filters are now available!
