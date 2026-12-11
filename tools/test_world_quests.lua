@@ -13,6 +13,7 @@ assert(module.displayName == "Expéditions" and not module:EnsureDB().enabled)
 
 Enum = {
   ItemClass = { Recipe = 9, Reagent = 5, Armor = 4 },
+  QuestWatchType = { Manual = 0, Automatic = 1 },
   QuestTagType = { Normal = 2, PvP = 3, WorldBoss = 18, PetBattle = 4 },
   WorldQuestQuality = { Epic = 3 },
 }
@@ -28,6 +29,13 @@ local questsByMap = {
 }
 local requests, itemRequests, detailRequests = 0, 0, 0
 local ready, itemReady, appearanceLearned, unknownActivity = false, false, false, false
+local watched, shift = {}, false
+IsShiftKeyDown = function() return shift end
+QuestUtil = {
+  TrackWorldQuest = function(id, watchType) watched[id] = watchType end,
+  UntrackWorldQuest = function(id) watched[id] = nil end,
+}
+C_SuperTrack = { GetSuperTrackedQuestID = function() return 0 end }
 C_TaskQuest = {
   GetQuestsOnMap = function(map) return questsByMap[map] end,
   GetQuestInfoByQuestID = function(id) return titles[id] end,
@@ -35,6 +43,7 @@ C_TaskQuest = {
   RequestPreloadRewardData = function(id) assert(id == 2); requests = requests + 1 end,
 }
 C_QuestLog = {
+  GetQuestWatchType = function(id) return watched[id] end,
   IsWorldQuest = function(id) return id ~= 5 end,
   IsQuestFlaggedCompleted = function(id) return id == 4 end,
   GetQuestTagInfo = function(id)
@@ -166,7 +175,13 @@ function frameMethods:GetLeft() return self.left end
 function frameMethods:GetTop() return self.top end
 function frameMethods:SetMovable(movable) self.movable = movable end
 function frameMethods:StartMoving() assert(self.movable); self.moving = true end
-function frameMethods:StopMovingOrSizing() self.moving = false end
+function frameMethods:SetResizable(resizable) self.resizable = resizable end
+function frameMethods:SetResizeBounds(...) self.resizeBounds = { ... } end
+function frameMethods:StartSizing(edge)
+  assert(self.resizable and edge == "BOTTOMRIGHT")
+  self.sizing = true
+end
+function frameMethods:StopMovingOrSizing() self.moving, self.sizing = false, false end
 function frameMethods:GetWidth() return self.width end
 function frameMethods:GetHeight() return self.height end
 function frameMethods:GetRight() return self.right end
@@ -203,9 +218,11 @@ function frameMethods:SetShown(shown)
 end
 function frameMethods:Show() self:SetShown(true) end
 function frameMethods:Hide() self:SetShown(false) end
+local resizeHandle
 function CreateFrame(kind, name, parent, template)
   local frame = setmetatable({ shown = true, parent = parent, scripts = {} }, { __index = frameMethods })
   if template == "UICheckButtonTemplate" then frame.Text = frame:CreateFontString() end
+  if template == "PanelResizeButtonTemplate" then resizeHandle = frame end
   return frame
 end
 function frameMethods:CreateFontString() return CreateFrame("FontString", nil, self) end
@@ -281,6 +298,7 @@ module:EnsureDB().enabled = true
 module:OnOptionChanged()
 local panel = module.panel
 assert(panel:IsVisible() and panel.point == "TOPLEFT" and panel.zone:GetText() == "Zone 10")
+assert(panel.strata == "FULLSCREEN_DIALOG" and module.toggle.strata == panel.strata)
 local option = module:GetOptions()[2]
 assert(option.type == "toggle" and option.key == "visible_only" and module:EnsureDB()[option.key])
 assert(panel.summary:GetText() == "1 / 1" and panel.rows[1].header.quest.id == 2)
@@ -304,6 +322,15 @@ menuEntries[L.WQ_BOSS]()
 assert(panel.summary:GetText() == "1 / 3")
 click(panel.rows[1].header)
 assert(WorldMapFrame.removedPin and EventRegistry.ping == 2)
+shift = true
+click(panel.rows[1].header)
+runRefresh()
+assert(watched[2] == Enum.QuestWatchType.Manual)
+assert(panel.rows[1].activity:GetText() == L.WQ_WATCHED_ACTIVITY:format(L.WQ_BOSS))
+click(panel.rows[1].header)
+runRefresh()
+assert(not watched[2] and panel.rows[1].activity:GetText() == L.WQ_BOSS)
+shift = false
 local reward = panel.rows[1].rewards[1]
 reward.scripts.OnEnter(reward)
 assert(GameTooltip.item[1] == "reward" and GameTooltip.item[3] == 2)
@@ -355,6 +382,25 @@ WorldMapFrame.maximized = true
 WorldMapFrame:OnFrameSizeChanged()
 assert(panel.movable and panel.relativeTo == UIParent and panel.x == 300 and panel.y == -180)
 
+resizeHandle.scripts.OnMouseDown(resizeHandle, "LeftButton")
+assert(panel.sizing)
+panel:SetSize(430, 400)
+panel.scroll.scripts.OnSizeChanged(panel.scroll, 392)
+assert(panel.content:GetWidth() == 392)
+resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
+assert(not panel.sizing and panel:GetWidth() == 430 and panel:GetHeight() == 400)
+local db = module:EnsureDB()
+assert(db.panel_width == 430 and db.panel_height == 400)
+assert(panel.relativeTo == UIParent and panel.x == 300 and panel.y == -180)
+WorldMapFrame.maximized = false
+WorldMapFrame:OnFrameSizeChanged()
+assert(panel.relativeTo == WorldMapFrame and panel.point == "TOPLEFT")
+resizeHandle.scripts.OnMouseDown(resizeHandle, "LeftButton")
+assert(panel.sizing)
+panel:SetSize(390, 350)
+resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
+assert(not panel.sizing and panel.relativeTo == WorldMapFrame and db.panel_width == 390 and db.panel_height == 350)
+
 local ticker = module.ticker
 click(module.toggle)
 assert(not panel:IsVisible() and ticker.cancelled and module:EnsureDB().collapsed)
@@ -370,4 +416,4 @@ WorldMapFrame:Show()
 module:EnsureDB().enabled = false
 module:OnOptionChanged()
 assert(not panel:IsVisible() and not module.toggle:IsVisible())
-print("PASS: world quests, visible map pins, reward loading, recipe and currency filters, iLvl, appearance, map lifecycle, pin selection and fullscreen dragging")
+print("PASS: world quests, filters, reward loading, map lifecycle, pin selection, Shift-click tracking, fullscreen dragging and panel resizing")

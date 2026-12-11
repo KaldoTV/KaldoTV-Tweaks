@@ -4,12 +4,13 @@ local M = { displayName = L.WQ_TITLE }
 M.events = {
   "PLAYER_LOGIN", "ADDON_LOADED", "QUEST_LOG_UPDATE", "QUEST_POI_UPDATE", "QUEST_DATA_LOAD_RESULT",
   "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_EQUIPMENT_CHANGED",
-  "PLAYER_SPECIALIZATION_CHANGED", "TRANSMOG_COLLECTION_UPDATED", "SUPER_TRACKING_CHANGED",
+  "PLAYER_SPECIALIZATION_CHANGED", "TRANSMOG_COLLECTION_UPDATED", "SUPER_TRACKING_CHANGED", "QUEST_WATCH_LIST_CHANGED",
 }
 
 local defaults = { enabled = false, collapsed = false, visible_only = true }
 local worldQuestPinTemplate = "WorldMap_WorldQuestPinTemplate"
 local panelWidth = 328
+local minPanelHeight = 185
 local activityLabels = {}
 for _, activity in ipairs(Data.activities) do
   activityLabels[activity[1]] = activity[2]
@@ -146,6 +147,27 @@ local function pingQuest(button)
   end
 end
 
+local function isQuestWatched(questID)
+  local watchType = C_QuestLog.GetQuestWatchType(questID)
+  return watchType == Enum.QuestWatchType.Manual
+    or (watchType == Enum.QuestWatchType.Automatic and C_SuperTrack.GetSuperTrackedQuestID() == questID)
+end
+
+local function clickQuest(button)
+  if not IsShiftKeyDown() then
+    pingQuest(button)
+    return
+  end
+  local quest = button.quest
+  if not quest or M.mapID ~= M.map:GetMapID() then return end
+  if isQuestWatched(quest.id) then
+    QuestUtil.UntrackWorldQuest(quest.id)
+  else
+    QuestUtil.TrackWorldQuest(quest.id, Enum.QuestWatchType.Manual)
+  end
+  M:QueueRefresh()
+end
+
 local function showRewardTooltip(button)
   local reward = button.reward
   GameTooltip:SetOwner(button, "ANCHOR_CURSOR_RIGHT")
@@ -167,7 +189,7 @@ local function makeRow(parent)
   header:SetHeight(38)
   header:SetHighlightTexture("Interface\\Buttons\\WHITE8x8")
   header:GetHighlightTexture():SetVertexColor(0.35, 0.65, 0.82, 0.12)
-  header:SetScript("OnClick", pingQuest)
+  header:SetScript("OnClick", clickQuest)
   row.header = header
   row.title = makeText(header, "GameFontHighlight")
   row.title:SetPoint("TOPLEFT", 5, -4)
@@ -231,7 +253,8 @@ end
 local function renderRow(row, quest)
   row.header.quest = quest
   row.title:SetText(quest.title)
-  row.activity:SetText(activityLabels[quest.activity] or L.WQ_LOADING)
+  local activity = activityLabels[quest.activity] or L.WQ_LOADING
+  row.activity:SetText(isQuestWatched(quest.id) and L.WQ_WATCHED_ACTIVITY:format(activity) or activity)
   row.time:SetText(formatTime(quest.time))
   if quest.time and quest.time < 3600 then
     row.time:SetTextColor(1, 0.70, 0.38)
@@ -344,15 +367,21 @@ function M:QueueRefresh()
   end)
 end
 
-function M:StopPanelDrag()
+function M:StopPanelInteraction()
   local panel = self.panel
-  if not panel.dragging then return end
-  panel.dragging = nil
+  local interaction = panel.interaction
+  if not interaction then return end
+  panel.interaction = nil
   panel:StopMovingOrSizing()
+  local db = self:EnsureDB()
+  if interaction == "size" then
+    db.panel_width, db.panel_height = panel:GetWidth(), panel:GetHeight()
+  end
+  if not panel.freePosition then return end
   local left, top = panel:GetLeft(), panel:GetTop()
   if not left or not top then return end
   local scale = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
-  self:EnsureDB().fullscreen_position = {
+  db.fullscreen_position = {
     x = (left * scale - UIParent:GetLeft()) / UIParent:GetWidth(),
     y = (top * scale - UIParent:GetTop()) / UIParent:GetHeight(),
   }
@@ -361,23 +390,31 @@ end
 function M:UpdateLayout()
   local panel, map = self.panel, self.map
   local maximized = map:IsMaximized()
-  if panel.dragging then
-    if maximized then return end
-    self:StopPanelDrag()
+  if panel.interaction then
+    if maximized == panel.freePosition then return end
+    self:StopPanelInteraction()
   end
+  panel.freePosition = maximized
   panel:SetMovable(maximized)
   panel.dragHandle:EnableMouse(maximized)
   panel:ClearAllPoints()
   self.toggle:ClearAllPoints()
-  local position = self:EnsureDB().fullscreen_position
+  local db = self:EnsureDB()
+  local scale = UIParent:GetEffectiveScale() / panel:GetEffectiveScale()
+  local maxWidth = math.max(panelWidth, UIParent:GetWidth() * scale - 16)
+  local maxHeight = math.max(minPanelHeight, UIParent:GetHeight() * scale - 16)
+  local width = math.max(panelWidth, math.min(db.panel_width or panelWidth, maxWidth))
+  local height = math.max(minPanelHeight, math.min(db.panel_height or math.min(580, map:GetHeight() - 76), maxHeight))
+  panel:SetResizeBounds(panelWidth, minPanelHeight, maxWidth, maxHeight)
+  panel:SetSize(width, height)
+  local position = db.fullscreen_position
   if maximized and type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
-    local scale = UIParent:GetEffectiveScale() / panel:GetEffectiveScale()
     panel:SetPoint("TOPLEFT", UIParent, "TOPLEFT",
       position.x * UIParent:GetWidth() * scale, position.y * UIParent:GetHeight() * scale)
   else
     local right = map:GetRight()
     local mapRight = right and (right * map:GetEffectiveScale() / UIParent:GetEffectiveScale())
-    local panelOnScreen = panelWidth * panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local panelOnScreen = width / scale
     local screenRight = UIParent:GetRight()
     if mapRight and screenRight and mapRight + panelOnScreen + 12 <= screenRight then
       panel:SetPoint("TOPLEFT", map, "TOPRIGHT", 8, -32)
@@ -385,7 +422,6 @@ function M:UpdateLayout()
       panel:SetPoint("TOPRIGHT", map, "TOPRIGHT", -18, -62)
     end
   end
-  panel:SetHeight(math.max(185, math.min(580, map:GetHeight() - 76)))
   if panel:IsShown() then
     self.toggle:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -9, -8)
   else
@@ -405,11 +441,12 @@ end
 
 function M:CreatePanel(map)
   local panel = CreateFrame("Frame", nil, map, "BackdropTemplate")
-  panel:SetSize(panelWidth, 185)
-  panel:SetFrameStrata("HIGH")
+  panel:SetSize(panelWidth, minPanelHeight)
+  panel:SetFrameStrata("FULLSCREEN_DIALOG")
   panel:SetFrameLevel(map:GetFrameLevel() + 12)
   panel:EnableMouse(true)
   panel:SetClampedToScreen(true)
+  panel:SetResizable(true)
   panel:SetBackdrop({
     bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1,
   })
@@ -428,12 +465,12 @@ function M:CreatePanel(map)
   dragHandle:SetHeight(26)
   dragHandle:RegisterForDrag("LeftButton")
   dragHandle:SetScript("OnDragStart", function()
-    if map:IsMaximized() then
+    if panel.freePosition and not panel.interaction then
       panel:StartMoving()
-      panel.dragging = true
+      panel.interaction = "move"
     end
   end)
-  dragHandle:SetScript("OnDragStop", function() self:StopPanelDrag() end)
+  dragHandle:SetScript("OnDragStop", function() self:StopPanelInteraction() end)
   dragHandle:SetScript("OnEnter", function(handle)
     GameTooltip:SetOwner(handle, "ANCHOR_TOP")
     GameTooltip:SetText(L.WQ_MOVE_PANEL)
@@ -473,16 +510,36 @@ function M:CreatePanel(map)
 
   local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
   scroll:SetPoint("TOPLEFT", 10, -113)
-  scroll:SetPoint("BOTTOMRIGHT", -28, 10)
+  scroll:SetPoint("BOTTOMRIGHT", -28, 20)
   local content = CreateFrame("Frame", nil, scroll)
   content:SetSize(panelWidth - 38, 1)
   scroll:SetScrollChild(content)
+  scroll:SetScript("OnSizeChanged", function(frame, width)
+    content:SetWidth(width)
+    frame:UpdateScrollChildRect()
+    frame:SetVerticalScroll(math.min(frame:GetVerticalScroll(), frame:GetVerticalScrollRange()))
+  end)
   panel.scroll, panel.content, panel.rows = scroll, content, {}
   panel.empty = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   panel.empty:SetPoint("TOPLEFT", 14, -125)
   panel.empty:SetPoint("RIGHT", -14, 0)
   panel.empty:SetJustifyH("CENTER")
   panel.empty:Hide()
+
+  local resizeHandle = CreateFrame("Button", nil, panel, "PanelResizeButtonTemplate")
+  resizeHandle:SetPoint("BOTTOMRIGHT", -2, 2)
+  resizeHandle:SetScript("OnMouseDown", function(_, button)
+    if button == "LeftButton" and not panel.interaction then
+      panel:StartSizing("BOTTOMRIGHT", true)
+      panel.interaction = "size"
+    end
+  end)
+  resizeHandle:SetScript("OnMouseUp", function(_, button)
+    if button == "LeftButton" and panel.interaction == "size" then
+      self:StopPanelInteraction()
+      self:UpdateLayout()
+    end
+  end)
 
   self.toggle = makeButton(map, 102, L.WQ_TITLE, function()
     local db = self:EnsureDB()
@@ -499,7 +556,7 @@ function M:CreatePanel(map)
     self.ticker = C_Timer.NewTicker(30, function() self:QueueRefresh() end)
   end)
   panel:SetScript("OnHide", function()
-    self:StopPanelDrag()
+    self:StopPanelInteraction()
     self:ClearPing()
     if self.ticker then self.ticker:Cancel(); self.ticker = nil end
     local owner = GameTooltip:GetOwner()

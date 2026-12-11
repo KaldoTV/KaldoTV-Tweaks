@@ -45,8 +45,10 @@ By default, it includes only quests with visible map pins. Turn off this
 filter in the World Quests settings to include every expedition in the zone.
 Filter by activity, reward type or currency, item level upgrades, and
 missing collectible appearances. Click an expedition to highlight its location.
+Shift-click the quest name to toggle tracking in the objective tracker.
 Choose **Profession recipes** in **Rewards** to find recipe items. In fullscreen
 map mode, drag the panel by its title. The windowed map docks the panel on its right.
+Drag the bottom-right corner to resize the panel in either mode.
 
 ### Equipment Info
 
