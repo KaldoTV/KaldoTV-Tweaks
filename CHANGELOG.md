@@ -1,3 +1,14 @@
+v0.10.2
+New features
+- World Quests: add a profession recipes filter to the Rewards menu.
+- Shift-click a quest name to start or stop tracking it in the objective tracker.
+- Resize the panel from its bottom-right corner. The addon remembers the size.
+- In fullscreen, dock the panel on the left at full height and shift the map to make room without changing its size. The column fits the available space up to an automatic width limit for ultrawide displays. Collapse it to restore the map position.
+- Turn off fullscreen map shifting in the module settings to use a movable overlay with a saved position. In windowed mode, the panel docks on the right.
+
+Fixes
+- Keep the panel above the map and apply the fullscreen layout as soon as the map opens.
+
 v0.10.1
 Fixes
 - Expedition filters now display only the visible expeditions by default
