@@ -22,10 +22,10 @@ local slotsByLocation = {
 local twoHanded = { INVTYPE_2HWEAPON = true, INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true }
 local mainHand, eitherHand = { 16 }, { 16, 17 }
 
-local function equipmentLocation(item)
+local function getItemLocationAndClass(item)
   if not item then return end
-  local _, _, _, location = C_Item.GetItemInfoInstant(item)
-  return location
+  local _, _, _, location, _, classID = C_Item.GetItemInfoInstant(item)
+  return location, classID
 end
 
 local function trackItem(state, itemID)
@@ -43,7 +43,7 @@ local function getEquipped(state, slot)
   local link = GetInventoryItemLink("player", slot)
   equipped = { id = GetInventoryItemID("player", slot), link = link }
   if link then
-    equipped.location = equipmentLocation(link)
+    equipped.location = getItemLocationAndClass(link)
     if ItemLocation then
       local itemLocation = ItemLocation:CreateFromEquipmentSlot(slot)
       if itemLocation:IsValid() then equipped.level = C_Item.GetCurrentItemLevel(itemLocation) end
@@ -123,10 +123,11 @@ local function addItems(quest, state, kind, count, getter)
   for index = 1, count do
     local name, texture, amount, _, usable, itemID, rewardLevel = getter(index, quest.id)
     local link = GetQuestLogItemLink(kind, index, quest.id)
-    local location = equipmentLocation(link or itemID)
+    local location, classID = getItemLocationAndClass(link or itemID)
     local item = {
       name = name or L.WQ_LOADING, texture = texture, amount = amount, location = location,
-      kind = "item", choice = kind == "choice", index = index, id = itemID,
+      kind = "item", recipe = classID == Enum.ItemClass.Recipe,
+      choice = kind == "choice", index = index, id = itemID,
     }
     local upgradePending, appearancePending
     if not name or (itemID and not location) then quest.rewardPending = true end
@@ -235,7 +236,8 @@ end
 local function matchesReward(quest, filter)
   if filter == "all" or (filter == "gear" and quest.hasGear) then return true end
   for _, reward in ipairs(quest.rewards) do
-    if reward.kind == filter or (reward.kind == "currency" and reward.id == filter) then return true end
+    if reward.kind == filter or (filter == "recipe" and reward.recipe)
+      or (reward.kind == "currency" and reward.id == filter) then return true end
   end
   return false
 end

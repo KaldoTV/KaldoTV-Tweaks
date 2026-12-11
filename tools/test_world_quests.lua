@@ -12,6 +12,7 @@ local L, Data = NS.L, NS.WorldQuestsData
 assert(module.displayName == "Expéditions" and not module:EnsureDB().enabled)
 
 Enum = {
+  ItemClass = { Recipe = 9, Reagent = 5, Armor = 4 },
   QuestTagType = { Normal = 2, PvP = 3, WorldBoss = 18, PetBattle = 4 },
   WorldQuestQuality = { Epic = 3 },
 }
@@ -51,23 +52,27 @@ C_Reputation = { GetFactionDataByID = function() return { name = "Faction" } end
 C_CurrencyInfo = { GetCurrencyInfo = function() return { name = "Crests" } end }
 C_Map = { GetMapInfo = function(map) return { name = "Zone " .. map } end }
 HaveQuestRewardData = function(id) return id ~= 2 or ready end
-GetNumQuestLogRewards = function(id) return (id == 1 or id == 2 or id == 7) and 1 or 0 end
-GetNumQuestLogChoices = function(id) return id == 2 and 1 or 0 end
+GetNumQuestLogRewards = function() return 1 end
+GetNumQuestLogChoices = function(id) return id == 2 and 2 or 0 end
 GetQuestLogRewardMoney = function(id) return id == 3 and 20000 or 0 end
 GetMoneyString = tostring
 GetQuestLogItemLink = function(kind, index, id)
-  assert(index == 1)
   if id == 1 then return "ring" end
+  if id == 3 then return "reagent" end
   if id == 7 then return "unique" end
-  if kind == "choice" then return "choice" end
+  if kind == "choice" then return index == 2 and "recipe" or "choice" end
   return itemReady and "cloak" or nil
 end
 GetQuestLogRewardInfo = function(index, id)
   if id == 1 then return "Ring", 1, 1, 3, true, 101, 260 end
+  if id == 3 then return "Crafting reagent", 3, 2, 1, true, 105 end
   if id == 7 then return "Unique", 5, 1, 3, true, 114, 295 end
   return itemReady and "Cloak" or nil, 2, 1, 3, true, 102, 300
 end
-GetQuestLogChoiceInfo = function() return "Choice", 4, 1, 3, false, 103, 330 end
+GetQuestLogChoiceInfo = function(index)
+  if index == 2 then return "Pattern", 7, 1, 3, false, 104 end
+  return "Choice", 4, 1, 3, false, 103, 330
+end
 
 local links = { [11] = "unique", [12] = "weakRing", [15] = "oldCloak" }
 local ids = { [11] = 114, [12] = 112, [15] = 115 }
@@ -79,11 +84,13 @@ ItemLocation = {
 }
 C_Item = {
   GetItemInfoInstant = function(item)
+    if item == "recipe" then return 104, nil, nil, "", nil, Enum.ItemClass.Recipe end
+    if item == "reagent" then return 105, nil, nil, "", nil, Enum.ItemClass.Reagent end
     local equip = {
       ring = "INVTYPE_FINGER", unique = "INVTYPE_FINGER", weakRing = "INVTYPE_FINGER",
       cloak = "INVTYPE_CLOAK", oldCloak = "INVTYPE_CLOAK", choice = "INVTYPE_HEAD",
     }
-    return nil, nil, nil, equip[item]
+    return nil, nil, nil, equip[item], nil, equip[item] and Enum.ItemClass.Armor
   end,
   GetCurrentItemLevel = function(location) return levels[location.slot] end,
   GetDetailedItemLevelInfo = function() return nil end,
@@ -130,6 +137,10 @@ assert(rows[1].id == 2 and rows[2].id == 1)
 filters.reward = 90
 rows = Data.Filter(quests, filters)
 assert(#rows == 1 and rows[1].id == 1)
+filters.reward = "recipe"
+rows = Data.Filter(quests, filters)
+assert(#rows == 1 and rows[1].id == 2 and rows[1].rewards[3].recipe)
+assert(#Data.Filter(Data.Collect(20, {}, {}), filters) == 0, "Materials are not recipes")
 unknownActivity = true
 filters.activities, filters.reward = { PvP = true }, "all"
 rows, waiting = Data.Filter(Data.Collect(20, requestQuests, requestItems), filters)
@@ -145,10 +156,17 @@ local frameMethods = {}
 for _, name in ipairs({ "ClearAllPoints", "EnableMouse", "SetClampedToScreen", "SetBackdrop",
   "SetBackdropColor", "SetBackdropBorderColor", "SetJustifyH", "SetWordWrap", "SetTextColor",
   "SetColorTexture", "SetTexture", "SetVertexColor", "SetScrollChild", "UpdateScrollChildRect",
-  "SetHitRectInsets" }) do
+  "SetHitRectInsets", "RegisterForDrag" }) do
   frameMethods[name] = function() end
 end
-function frameMethods:SetPoint(point, ...) self.point = point end
+function frameMethods:SetPoint(point, relativeTo, relativePoint, x, y)
+  self.point, self.relativeTo, self.x, self.y = point, relativeTo, x, y
+end
+function frameMethods:GetLeft() return self.left end
+function frameMethods:GetTop() return self.top end
+function frameMethods:SetMovable(movable) self.movable = movable end
+function frameMethods:StartMoving() assert(self.movable); self.moving = true end
+function frameMethods:StopMovingOrSizing() self.moving = false end
 function frameMethods:GetWidth() return self.width end
 function frameMethods:GetHeight() return self.height end
 function frameMethods:GetRight() return self.right end
@@ -205,11 +223,14 @@ local function runRefresh()
 end
 
 UIParent = CreateFrame("Frame")
-UIParent.right = 1500
+UIParent:SetSize(1500, 900)
+UIParent.left, UIParent.right, UIParent.top = 0, 1500, 900
 WorldMapFrame = CreateFrame("Frame", nil, UIParent)
 WorldMapFrame.right, WorldMapFrame.height, WorldMapFrame.mapID = 900, 600, 10
 function WorldMapFrame:GetMapID() return self.mapID end
 function WorldMapFrame:OnMapChanged() end
+function WorldMapFrame:IsMaximized() return self.maximized == true end
+function WorldMapFrame:OnFrameSizeChanged() end
 function WorldMapFrame:RefreshAllDataProviders() end
 local function makePin(questID, visible)
   return { questID = questID, visible = visible, IsVisible = function(self) return self.visible end }
@@ -292,6 +313,11 @@ assert(panel.summary:GetText() == "0 / 3" and panel.empty:IsShown())
 click(panel.activity)
 menuEntries[L.ALL]()
 assert(panel.summary:GetText() == "1 / 3")
+click(panel.reward)
+menuEntries[L.WQ_RECIPES]()
+assert(panel.summary:GetText() == "1 / 3" and panel.rows[1].header.quest.id == 2)
+click(panel.reward)
+menuEntries["Crests"]()
 
 module:EnsureDB()[option.key] = true
 module:OnOptionChanged(option.key)
@@ -306,8 +332,28 @@ click(panel.reward)
 menuEntries[L.WQ_GOLD]()
 assert(panel.summary:GetText() == "1 / 1")
 WorldMapFrame.right = 1460
-WorldMapFrame.scripts.OnSizeChanged()
+WorldMapFrame:OnFrameSizeChanged()
 assert(panel.point == "TOPRIGHT")
+local handle = panel.dragHandle
+handle.scripts.OnDragStart()
+assert(not panel.movable and not panel.moving)
+WorldMapFrame.maximized = true
+WorldMapFrame:OnFrameSizeChanged()
+handle.scripts.OnDragStart()
+assert(panel.moving)
+panel.left, panel.top = 300, 720
+WorldMapFrame:OnFrameSizeChanged()
+assert(panel.moving and module:EnsureDB().fullscreen_position == nil)
+handle.scripts.OnDragStop()
+assert(not panel.moving)
+local position = module:EnsureDB().fullscreen_position
+assert(position.x == 0.2 and position.y == -0.2)
+WorldMapFrame.right, WorldMapFrame.maximized = 900, false
+WorldMapFrame:OnFrameSizeChanged()
+assert(not panel.movable and panel.point == "TOPLEFT" and panel.relativeTo == WorldMapFrame)
+WorldMapFrame.maximized = true
+WorldMapFrame:OnFrameSizeChanged()
+assert(panel.movable and panel.relativeTo == UIParent and panel.x == 300 and panel.y == -180)
 
 local ticker = module.ticker
 click(module.toggle)
@@ -324,4 +370,4 @@ WorldMapFrame:Show()
 module:EnsureDB().enabled = false
 module:OnOptionChanged()
 assert(not panel:IsVisible() and not module.toggle:IsVisible())
-print("PASS: world quests, visible map pins, reward loading, activity and currency filters, iLvl, appearance, map lifecycle and pin selection")
+print("PASS: world quests, visible map pins, reward loading, recipe and currency filters, iLvl, appearance, map lifecycle, pin selection and fullscreen dragging")

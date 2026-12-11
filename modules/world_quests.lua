@@ -15,7 +15,7 @@ for _, activity in ipairs(Data.activities) do
   activityLabels[activity[1]] = activity[2]
 end
 local rewardFilters = {
-  { "all", L.WQ_ANY_REWARD }, { "item", L.WQ_ITEMS }, { "gear", L.WQ_GEAR },
+  { "all", L.WQ_ANY_REWARD }, { "item", L.WQ_ITEMS }, { "gear", L.WQ_GEAR }, { "recipe", L.WQ_RECIPES },
   { "currency", L.WQ_CURRENCIES }, { "gold", L.WQ_GOLD }, { "reputation", L.WQ_REPUTATION },
 }
 
@@ -344,18 +344,46 @@ function M:QueueRefresh()
   end)
 end
 
+function M:StopPanelDrag()
+  local panel = self.panel
+  if not panel.dragging then return end
+  panel.dragging = nil
+  panel:StopMovingOrSizing()
+  local left, top = panel:GetLeft(), panel:GetTop()
+  if not left or not top then return end
+  local scale = panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+  self:EnsureDB().fullscreen_position = {
+    x = (left * scale - UIParent:GetLeft()) / UIParent:GetWidth(),
+    y = (top * scale - UIParent:GetTop()) / UIParent:GetHeight(),
+  }
+end
+
 function M:UpdateLayout()
   local panel, map = self.panel, self.map
+  local maximized = map:IsMaximized()
+  if panel.dragging then
+    if maximized then return end
+    self:StopPanelDrag()
+  end
+  panel:SetMovable(maximized)
+  panel.dragHandle:EnableMouse(maximized)
   panel:ClearAllPoints()
   self.toggle:ClearAllPoints()
-  local right = map:GetRight()
-  local mapRight = right and (right * map:GetEffectiveScale() / UIParent:GetEffectiveScale())
-  local panelOnScreen = panelWidth * panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
-  local screenRight = UIParent:GetRight()
-  if mapRight and screenRight and mapRight + panelOnScreen + 12 <= screenRight then
-    panel:SetPoint("TOPLEFT", map, "TOPRIGHT", 8, -32)
+  local position = self:EnsureDB().fullscreen_position
+  if maximized and type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
+    local scale = UIParent:GetEffectiveScale() / panel:GetEffectiveScale()
+    panel:SetPoint("TOPLEFT", UIParent, "TOPLEFT",
+      position.x * UIParent:GetWidth() * scale, position.y * UIParent:GetHeight() * scale)
   else
-    panel:SetPoint("TOPRIGHT", map, "TOPRIGHT", -18, -62)
+    local right = map:GetRight()
+    local mapRight = right and (right * map:GetEffectiveScale() / UIParent:GetEffectiveScale())
+    local panelOnScreen = panelWidth * panel:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local screenRight = UIParent:GetRight()
+    if mapRight and screenRight and mapRight + panelOnScreen + 12 <= screenRight then
+      panel:SetPoint("TOPLEFT", map, "TOPRIGHT", 8, -32)
+    else
+      panel:SetPoint("TOPRIGHT", map, "TOPRIGHT", -18, -62)
+    end
   end
   panel:SetHeight(math.max(185, math.min(580, map:GetHeight() - 76)))
   if panel:IsShown() then
@@ -394,6 +422,25 @@ function M:CreatePanel(map)
   local title = makeText(panel, "GameFontNormalLarge")
   title:SetPoint("TOPLEFT", 12, -12)
   title:SetText(L.WQ_TITLE)
+  local dragHandle = CreateFrame("Frame", nil, panel)
+  dragHandle:SetPoint("TOPLEFT", 4, -4)
+  dragHandle:SetPoint("TOPRIGHT", -118, -4)
+  dragHandle:SetHeight(26)
+  dragHandle:RegisterForDrag("LeftButton")
+  dragHandle:SetScript("OnDragStart", function()
+    if map:IsMaximized() then
+      panel:StartMoving()
+      panel.dragging = true
+    end
+  end)
+  dragHandle:SetScript("OnDragStop", function() self:StopPanelDrag() end)
+  dragHandle:SetScript("OnEnter", function(handle)
+    GameTooltip:SetOwner(handle, "ANCHOR_TOP")
+    GameTooltip:SetText(L.WQ_MOVE_PANEL)
+    GameTooltip:Show()
+  end)
+  dragHandle:SetScript("OnLeave", GameTooltip_Hide)
+  panel.dragHandle = dragHandle
   panel.zone = makeText(panel, "GameFontHighlightSmall")
   panel.zone:SetPoint("TOPLEFT", 12, -35)
   panel.zone:SetPoint("RIGHT", -104, 0)
@@ -452,6 +499,7 @@ function M:CreatePanel(map)
     self.ticker = C_Timer.NewTicker(30, function() self:QueueRefresh() end)
   end)
   panel:SetScript("OnHide", function()
+    self:StopPanelDrag()
     self:ClearPing()
     if self.ticker then self.ticker:Cancel(); self.ticker = nil end
     local owner = GameTooltip:GetOwner()
@@ -466,7 +514,7 @@ function M:OnOptionChanged(key)
     self:CreatePanel(map)
     map:HookScript("OnShow", function() self:UpdateVisibility() end)
     map:HookScript("OnHide", function() self:UpdateVisibility() end)
-    map:HookScript("OnSizeChanged", function()
+    hooksecurefunc(map, "OnFrameSizeChanged", function()
       if self.toggle:IsVisible() then self:UpdateLayout() end
     end)
     hooksecurefunc(map, "OnMapChanged", function()
