@@ -10,6 +10,7 @@ M.events = {
 local defaults = { enabled = false, collapsed = false, visible_only = true, shift_fullscreen_map = true }
 local worldQuestPinTemplate = "WorldMap_WorldQuestPinTemplate"
 local panelWidth = 328
+local maxAutomaticColumnWidth = 480
 local minPanelHeight = 185
 local columnGap = 8
 local activityLabels = {}
@@ -377,8 +378,11 @@ function M:StopPanelInteraction()
   panel:StopMovingOrSizing()
   local db = self:EnsureDB()
   if interaction == "size" then
-    db.panel_width = panel:GetWidth()
-    if not panel.docked then db.panel_height = panel:GetHeight() end
+    if panel.docked then
+      db.fullscreen_column_width = panel:GetWidth()
+    else
+      db.panel_width, db.panel_height = panel:GetWidth(), panel:GetHeight()
+    end
   end
   if not panel.freePosition then return end
   local left, top = panel:GetLeft(), panel:GetTop()
@@ -454,7 +458,7 @@ function M:UpdateLayout()
   local maxHeight = math.max(minPanelHeight, UIParent:GetHeight() * scale - 16)
   local width = math.max(panelWidth, math.min(db.panel_width or panelWidth, maxWidth))
   local height = math.max(minPanelHeight, math.min(db.panel_height or math.min(580, map:GetHeight() - 76), maxHeight))
-  local columnWidth, columnLimit = self:LayoutMapColumn(wantsColumn, width, scale)
+  local columnWidth, columnLimit = self:LayoutMapColumn(wantsColumn, db.fullscreen_column_width or maxAutomaticColumnWidth, scale)
   panel.docked = columnWidth ~= nil
   panel.freePosition = maximized and not panel.docked
   panel:SetMovable(panel.freePosition)
@@ -630,7 +634,15 @@ function M:OnOptionChanged(key)
   if self:EnsureDB().enabled and map and not self.panel then
     self.map = map
     self:CreatePanel(map)
-    map:HookScript("OnShow", function() self:UpdateVisibility() end)
+    map:HookScript("OnShow", function()
+      self:UpdateVisibility()
+      if self.panel:IsShown() and self:EnsureDB().shift_fullscreen_map then
+        -- Blizzard can finish anchoring the maximized map after its OnShow.
+        C_Timer.After(0, function()
+          if self.panel:IsVisible() and map:IsMaximized() then self:UpdateLayout() end
+        end)
+      end
+    end)
     map:HookScript("OnHide", function() self:UpdateVisibility() end)
     hooksecurefunc(map, "OnFrameSizeChanged", function()
       if self.toggle:IsVisible() then self:UpdateLayout() end

@@ -430,7 +430,7 @@ resizeHandle.scripts.OnMouseDown(resizeHandle, "LeftButton")
 assert(panel.sizing and panel.sizingEdge == "RIGHT")
 panel:SetWidth(350)
 resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
-assert(db.panel_width == 350 and db.panel_height == 350 and WorldMapFrame.x == 166)
+assert(db.fullscreen_column_width == 350 and db.panel_width == 390 and db.panel_height == 350 and WorldMapFrame.x == 166)
 
 -- A native reanchor becomes the new base. Repeated refreshes do not accumulate shifts.
 WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -12)
@@ -459,6 +459,20 @@ inCombat = false
 layoutEvents.scripts.OnEvent(layoutEvents)
 assert(panel.docked and WorldMapFrame.x == 166 and not layoutEvents.registeredEvent)
 
+-- A manual column size never changes the overlay width, and automatic sizing
+-- expands beyond the overlay width until it reaches its ultrawide cap.
+db.fullscreen_column_width = nil
+UIParent:SetWidth(1560)
+WorldMapFrame:OnFrameSizeChanged()
+assert(panel:GetWidth() == 436 and WorldMapFrame.x == 222)
+UIParent:SetWidth(2400)
+WorldMapFrame:OnFrameSizeChanged()
+assert(panel:GetWidth() == 480 and WorldMapFrame.x == 0)
+UIParent:SetWidth(1500)
+WorldMapFrame:OnFrameSizeChanged()
+db.fullscreen_column_width = 350
+WorldMapFrame:OnFrameSizeChanged()
+
 local ticker = module.ticker
 click(module.toggle)
 assert(not panel:IsVisible() and ticker.cancelled and module:EnsureDB().collapsed)
@@ -470,8 +484,14 @@ local activeTicker = module.ticker
 WorldMapFrame:Hide()
 assert(not panel:IsVisible() and activeTicker.cancelled)
 runRefresh()
+WorldMapFrame.maximized = false
 WorldMapFrame:Show()
+-- The native window manager can center the map after our OnShow hook.
+WorldMapFrame.maximized = true
+WorldMapFrame:SetPoint("TOP", UIParent, "TOP", 0, 0)
+runRefresh()
+assert(panel.docked and WorldMapFrame.point == "TOP" and WorldMapFrame.x == 166)
 module:EnsureDB().enabled = false
 module:OnOptionChanged()
-assert(not panel:IsVisible() and not module.toggle:IsVisible())
+assert(not panel:IsVisible() and not module.toggle:IsVisible() and WorldMapFrame.x == 0)
 print("PASS: world quests, filters, tracking, dragging and resizing, and fullscreen column placement and restoration")

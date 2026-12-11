@@ -48,7 +48,8 @@ missing collectible appearances. Click an expedition to highlight its location.
 Shift-click the quest name to toggle tracking in the objective tracker.
 Choose **Profession recipes** in **Rewards** to find recipe items.
 In fullscreen, the panel uses the black side margins to make a full-height column
-on the left when space allows. Collapse it to restore the map position. Turn off
+on the left when space allows. Its automatic width is capped on ultrawide displays.
+Collapse it to restore the map position. Turn off
 the fullscreen map shift in the module settings for a movable overlay.
 The windowed map docks the panel on its right. Drag the bottom-right corner
 to resize the panel or adjust the column width.
