@@ -7,10 +7,11 @@ M.events = {
   "PLAYER_SPECIALIZATION_CHANGED", "TRANSMOG_COLLECTION_UPDATED", "SUPER_TRACKING_CHANGED", "QUEST_WATCH_LIST_CHANGED",
 }
 
-local defaults = { enabled = false, collapsed = false, visible_only = true }
+local defaults = { enabled = false, collapsed = false, visible_only = true, shift_fullscreen_map = true }
 local worldQuestPinTemplate = "WorldMap_WorldQuestPinTemplate"
 local panelWidth = 328
 local minPanelHeight = 185
+local columnGap = 8
 local activityLabels = {}
 for _, activity in ipairs(Data.activities) do
   activityLabels[activity[1]] = activity[2]
@@ -54,6 +55,7 @@ function M:GetOptions()
   return {
     { type = "label", text = L.WQ_OPTION_HELP },
     { type = "toggle", key = "visible_only", label = L.WQ_VISIBLE_ONLY },
+    { type = "toggle", key = "shift_fullscreen_map", label = L.WQ_SHIFT_FULLSCREEN_MAP },
   }
 end
 
@@ -375,7 +377,8 @@ function M:StopPanelInteraction()
   panel:StopMovingOrSizing()
   local db = self:EnsureDB()
   if interaction == "size" then
-    db.panel_width, db.panel_height = panel:GetWidth(), panel:GetHeight()
+    db.panel_width = panel:GetWidth()
+    if not panel.docked then db.panel_height = panel:GetHeight() end
   end
   if not panel.freePosition then return end
   local left, top = panel:GetLeft(), panel:GetTop()
@@ -387,31 +390,89 @@ function M:StopPanelInteraction()
   }
 end
 
+function M:LayoutMapColumn(wanted, width, panelScale)
+  local map, anchor = self.map, self.mapAnchor
+  if not wanted and not anchor then return end
+  local point, relativeTo, relativePoint, x, y = map:GetPoint()
+  x, y = x or 0, y or 0
+  -- The map manager can replace our anchor when it restores or maximizes the map.
+  if anchor and (map:GetNumPoints() ~= 1 or point ~= anchor.point or relativeTo ~= anchor.relativeTo
+    or relativePoint ~= anchor.relativePoint or x ~= anchor.x + anchor.offset or y ~= anchor.y) then
+    self.mapAnchor, anchor = nil, nil
+  end
+
+  local limit, columnWidth, offset
+  local left = wanted and map:GetLeft()
+  if left and point and map:GetNumPoints() == 1 then
+    local mapScale = map:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local screenWidth = UIParent:GetWidth()
+    local mapWidth = map:GetWidth() * mapScale
+    limit = (screenWidth - mapWidth - 3 * columnGap) * panelScale
+    if limit >= panelWidth then
+      columnWidth = math.min(width, limit)
+      left = left * mapScale - UIParent:GetLeft() - (anchor and anchor.offset * mapScale or 0)
+      local target = math.min(math.max(left, columnWidth / panelScale + 2 * columnGap), screenWidth - mapWidth - columnGap)
+      offset = (target - left) / mapScale
+    end
+  end
+  offset = offset or 0
+  if offset ~= (anchor and anchor.offset or 0) then
+    if InCombatLockdown() and map:IsProtected() then
+      if not self.layoutEvents then
+        self.layoutEvents = CreateFrame("Frame")
+        self.layoutEvents:SetScript("OnEvent", function(frame)
+          frame:UnregisterEvent("PLAYER_REGEN_ENABLED")
+          self:UpdateLayout()
+        end)
+      end
+      self.layoutEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+      return
+    end
+    anchor = anchor or { point = point, relativeTo = relativeTo, relativePoint = relativePoint, x = x, y = y }
+    map:ClearAllPoints()
+    map:SetPoint(anchor.point, anchor.relativeTo, anchor.relativePoint, anchor.x + offset, anchor.y)
+    anchor.offset = offset
+    self.mapAnchor = offset ~= 0 and anchor or nil
+  end
+  return columnWidth, limit
+end
+
 function M:UpdateLayout()
   local panel, map = self.panel, self.map
   local maximized = map:IsMaximized()
+  local db = self:EnsureDB()
+  local wantsColumn = maximized and panel:IsShown() and db.shift_fullscreen_map
   if panel.interaction then
-    if maximized == panel.freePosition then return end
+    if maximized == panel.maximized and wantsColumn == panel.wantsColumn then return end
     self:StopPanelInteraction()
   end
-  panel.freePosition = maximized
-  panel:SetMovable(maximized)
-  panel.dragHandle:EnableMouse(maximized)
+  panel.maximized, panel.wantsColumn = maximized, wantsColumn
   panel:ClearAllPoints()
   self.toggle:ClearAllPoints()
-  local db = self:EnsureDB()
   local scale = UIParent:GetEffectiveScale() / panel:GetEffectiveScale()
   local maxWidth = math.max(panelWidth, UIParent:GetWidth() * scale - 16)
   local maxHeight = math.max(minPanelHeight, UIParent:GetHeight() * scale - 16)
   local width = math.max(panelWidth, math.min(db.panel_width or panelWidth, maxWidth))
   local height = math.max(minPanelHeight, math.min(db.panel_height or math.min(580, map:GetHeight() - 76), maxHeight))
-  panel:SetResizeBounds(panelWidth, minPanelHeight, maxWidth, maxHeight)
-  panel:SetSize(width, height)
+  local columnWidth, columnLimit = self:LayoutMapColumn(wantsColumn, width, scale)
+  panel.docked = columnWidth ~= nil
+  panel.freePosition = maximized and not panel.docked
+  panel:SetMovable(panel.freePosition)
+  panel.dragHandle:EnableMouse(panel.freePosition)
   local position = db.fullscreen_position
-  if maximized and type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
+  if panel.docked then
+    height = math.max(minPanelHeight, (UIParent:GetHeight() - 2 * columnGap) * scale)
+    panel:SetResizeBounds(panelWidth, height, columnLimit, height)
+    panel:SetSize(columnWidth, height)
+    panel:SetPoint("TOPLEFT", UIParent, "TOPLEFT", columnGap * scale, -columnGap * scale)
+  else
+    panel:SetResizeBounds(panelWidth, minPanelHeight, maxWidth, maxHeight)
+    panel:SetSize(width, height)
+  end
+  if panel.freePosition and type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
     panel:SetPoint("TOPLEFT", UIParent, "TOPLEFT",
       position.x * UIParent:GetWidth() * scale, position.y * UIParent:GetHeight() * scale)
-  else
+  elseif not panel.docked then
     local right = map:GetRight()
     local mapRight = right and (right * map:GetEffectiveScale() / UIParent:GetEffectiveScale())
     local panelOnScreen = width / scale
@@ -530,7 +591,7 @@ function M:CreatePanel(map)
   resizeHandle:SetPoint("BOTTOMRIGHT", -2, 2)
   resizeHandle:SetScript("OnMouseDown", function(_, button)
     if button == "LeftButton" and not panel.interaction then
-      panel:StartSizing("BOTTOMRIGHT", true)
+      panel:StartSizing(panel.docked and "RIGHT" or "BOTTOMRIGHT", true)
       panel.interaction = "size"
     end
   end)
@@ -576,6 +637,7 @@ function M:OnOptionChanged(key)
     end)
     hooksecurefunc(map, "OnMapChanged", function()
       self:ClearPing()
+      if self.toggle:IsVisible() then self:UpdateLayout() end
       self:QueueRefresh()
     end)
     hooksecurefunc(map, "RefreshAllDataProviders", function()

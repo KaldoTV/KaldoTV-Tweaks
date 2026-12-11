@@ -169,7 +169,7 @@ for _, name in ipairs({ "ClearAllPoints", "EnableMouse", "SetClampedToScreen", "
   frameMethods[name] = function() end
 end
 function frameMethods:SetPoint(point, relativeTo, relativePoint, x, y)
-  self.point, self.relativeTo, self.x, self.y = point, relativeTo, x, y
+  self.point, self.relativeTo, self.relativePoint, self.x, self.y = point, relativeTo, relativePoint, x, y
 end
 function frameMethods:GetLeft() return self.left end
 function frameMethods:GetTop() return self.top end
@@ -178,7 +178,8 @@ function frameMethods:StartMoving() assert(self.movable); self.moving = true end
 function frameMethods:SetResizable(resizable) self.resizable = resizable end
 function frameMethods:SetResizeBounds(...) self.resizeBounds = { ... } end
 function frameMethods:StartSizing(edge)
-  assert(self.resizable and edge == "BOTTOMRIGHT")
+  assert(self.resizable and (edge == "BOTTOMRIGHT" or edge == "RIGHT"))
+  self.sizingEdge = edge
   self.sizing = true
 end
 function frameMethods:StopMovingOrSizing() self.moving, self.sizing = false, false end
@@ -206,6 +207,11 @@ function frameMethods:SetHighlightTexture() self.highlight = self:CreateTexture(
 function frameMethods:GetHighlightTexture() return self.highlight end
 function frameMethods:SetScript(event, run) self.scripts[event] = run end
 function frameMethods:HookScript(event, run) self.scripts[event] = run end
+function frameMethods:RegisterEvent(event) self.registeredEvent = event end
+function frameMethods:UnregisterEvent(event)
+  assert(self.registeredEvent == event)
+  self.registeredEvent = nil
+end
 function frameMethods:IsShown() return self.shown end
 function frameMethods:IsVisible()
   return self.shown and (not self.parent or self.parent:IsVisible())
@@ -244,6 +250,12 @@ UIParent:SetSize(1500, 900)
 UIParent.left, UIParent.right, UIParent.top = 0, 1500, 900
 WorldMapFrame = CreateFrame("Frame", nil, UIParent)
 WorldMapFrame.right, WorldMapFrame.height, WorldMapFrame.mapID = 900, 600, 10
+function WorldMapFrame:GetPoint() return self.point, self.relativeTo, self.relativePoint, self.x, self.y end
+function WorldMapFrame:GetNumPoints() return 1 end
+function WorldMapFrame:GetLeft() return (UIParent:GetWidth() - self:GetWidth()) / 2 + self.x end
+local inCombat = false
+InCombatLockdown = function() return inCombat end
+function WorldMapFrame:IsProtected() return true end
 function WorldMapFrame:GetMapID() return self.mapID end
 function WorldMapFrame:OnMapChanged() end
 function WorldMapFrame:IsMaximized() return self.maximized == true end
@@ -364,6 +376,10 @@ assert(panel.point == "TOPRIGHT")
 local handle = panel.dragHandle
 handle.scripts.OnDragStart()
 assert(not panel.movable and not panel.moving)
+local db = module:EnsureDB()
+local layoutOption = module:GetOptions()[3]
+assert(layoutOption.key == "shift_fullscreen_map" and db[layoutOption.key])
+db[layoutOption.key] = false
 WorldMapFrame.maximized = true
 WorldMapFrame:OnFrameSizeChanged()
 handle.scripts.OnDragStart()
@@ -389,7 +405,6 @@ panel.scroll.scripts.OnSizeChanged(panel.scroll, 392)
 assert(panel.content:GetWidth() == 392)
 resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
 assert(not panel.sizing and panel:GetWidth() == 430 and panel:GetHeight() == 400)
-local db = module:EnsureDB()
 assert(db.panel_width == 430 and db.panel_height == 400)
 assert(panel.relativeTo == UIParent and panel.x == 300 and panel.y == -180)
 WorldMapFrame.maximized = false
@@ -400,6 +415,49 @@ assert(panel.sizing)
 panel:SetSize(390, 350)
 resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
 assert(not panel.sizing and panel.relativeTo == WorldMapFrame and db.panel_width == 390 and db.panel_height == 350)
+
+WorldMapFrame.maximized = true
+WorldMapFrame:SetSize(1100, 900)
+WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+db[layoutOption.key] = true
+module:OnOptionChanged(layoutOption.key)
+assert(panel.docked and not panel.movable and panel.x == 8 and panel.y == -8)
+assert(panel:GetWidth() == 376 and panel:GetHeight() == 884 and WorldMapFrame.x == 192)
+assert(WorldMapFrame:GetWidth() == 1100 and WorldMapFrame:GetHeight() == 900)
+assert(db.panel_width == 390 and db.panel_height == 350)
+
+resizeHandle.scripts.OnMouseDown(resizeHandle, "LeftButton")
+assert(panel.sizing and panel.sizingEdge == "RIGHT")
+panel:SetWidth(350)
+resizeHandle.scripts.OnMouseUp(resizeHandle, "LeftButton")
+assert(db.panel_width == 350 and db.panel_height == 350 and WorldMapFrame.x == 166)
+
+-- A native reanchor becomes the new base. Repeated refreshes do not accumulate shifts.
+WorldMapFrame:SetPoint("CENTER", UIParent, "CENTER", 0, -12)
+WorldMapFrame:OnFrameSizeChanged()
+WorldMapFrame:OnFrameSizeChanged()
+assert(WorldMapFrame.x == 166 and WorldMapFrame.y == -12)
+click(module.toggle)
+assert(not panel:IsVisible() and WorldMapFrame.x == 0 and WorldMapFrame.y == -12)
+click(module.toggle)
+assert(panel.docked and WorldMapFrame.x == 166)
+db[layoutOption.key] = false
+module:OnOptionChanged(layoutOption.key)
+assert(not panel.docked and panel.movable and WorldMapFrame.x == 0 and panel:GetHeight() == 350)
+db[layoutOption.key] = true
+WorldMapFrame:SetWidth(1300)
+WorldMapFrame:OnFrameSizeChanged()
+assert(not panel.docked and panel.movable and WorldMapFrame.x == 0)
+
+WorldMapFrame:SetWidth(1100)
+inCombat = true
+WorldMapFrame:OnFrameSizeChanged()
+assert(not panel.docked and WorldMapFrame.x == 0)
+local layoutEvents = module.layoutEvents
+assert(layoutEvents.registeredEvent == "PLAYER_REGEN_ENABLED")
+inCombat = false
+layoutEvents.scripts.OnEvent(layoutEvents)
+assert(panel.docked and WorldMapFrame.x == 166 and not layoutEvents.registeredEvent)
 
 local ticker = module.ticker
 click(module.toggle)
@@ -416,4 +474,4 @@ WorldMapFrame:Show()
 module:EnsureDB().enabled = false
 module:OnOptionChanged()
 assert(not panel:IsVisible() and not module.toggle:IsVisible())
-print("PASS: world quests, filters, reward loading, map lifecycle, pin selection, Shift-click tracking, fullscreen dragging and panel resizing")
+print("PASS: world quests, filters, tracking, dragging and resizing, and fullscreen column placement and restoration")
